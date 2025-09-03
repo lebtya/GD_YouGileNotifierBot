@@ -1,0 +1,62 @@
+from flask import Flask, request
+import requests
+import os
+
+TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN")
+
+app = Flask(__name__)
+
+# Список чатов, куда отправлять уведомления
+chats = set()
+
+def send_to_telegram(chat_id, message):
+    url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage"
+    payload = {
+        "chat_id": chat_id,
+        "text": message,
+        "parse_mode": "Markdown"
+    }
+    requests.post(url, data=payload)
+
+# Команда /start для добавления чата
+@app.route(f"/{os.getenv('TELEGRAM_TOKEN')}", methods=["POST"])
+def telegram_webhook():
+    data = request.json
+    message = data.get("message", {})
+    chat_id = message.get("chat", {}).get("id")
+
+    if message.get("text") == "/start":
+        chats.add(chat_id)
+        send_to_telegram(chat_id, "✅ Бот подключен! Теперь вы будете получать уведомления.")
+    
+    return {"ok": True}
+
+# Webhook от YouGile
+@app.route("/yougile", methods=["POST"])
+def yougile_webhook():
+    data = request.json
+    print("Получен Webhook:", data)  # для отладки в Render logs
+
+    # Достаём минимальные данные
+    task_id = data.get("taskId")
+    title = data.get("title", "Без названия")
+    board = data.get("board", "Неизвестная доска")
+    column = data.get("column", "Неизвестная колонка")
+
+    # Ссылка на задачу
+    if task_id:
+        url = f"https://yougile.com/task/{task_id}"
+    else:
+        url = "https://yougile.com"
+
+    # Формируем сообщение
+    message = f"✅ *[{title}]({url})*\n📂 {board} → {column}"
+
+    # Отправляем во все подключённые чаты
+    for chat_id in chats:
+        send_to_telegram(chat_id, message)
+
+    return {"status": "ok"}
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=5000)
